@@ -59,6 +59,8 @@ struct ContentView: View {
     @ObservedObject var mic: MicController
     @ObservedObject var timer: TimerModel
     @ObservedObject var trace: TraceService
+    @ObservedObject var wake: Wakefulness
+    @ObservedObject var disk: DiskMonitor
     @ObservedObject var ui: UIState
 
     private var micState: MicState {
@@ -75,6 +77,27 @@ struct ContentView: View {
         RoundedRectangle(cornerRadius: ui.collapsed ? 16 : 14, style: .continuous)
     }
 
+    /// Warning colour for the run-up to the alarm, or nil when there is nothing to say.
+    /// Yellow and orange stay clear of the red the alarm itself owns.
+    private var urgencyTint: Color? {
+        switch timer.urgency {
+        case .none: return nil
+        case .near: return .yellow
+        case .imminent: return .orange
+        }
+    }
+
+    private var borderColor: Color {
+        if firing { return Color.red.opacity(blink ? 1 : 0.25) }
+        if let urgencyTint { return urgencyTint.opacity(0.9) }
+        return Color.primary.opacity(0.12)
+    }
+
+    private var borderWidth: CGFloat {
+        if firing { return 3 }
+        return timer.urgency == .none ? 1 : 2
+    }
+
     var body: some View {
         Group {
             if ui.collapsed { collapsed } else { expanded }
@@ -82,22 +105,26 @@ struct ContentView: View {
         .background(
             ZStack {
                 VisualEffect()
-                // Washes the whole pill red on the bright half of the blink.
-                Color.red.opacity(firing ? (blink ? 0.45 : 0.05) : 0)
+                if firing {
+                    // Washes the whole pill red on the bright half of the blink.
+                    Color.red.opacity(blink ? 0.45 : 0.05)
+                } else if let urgencyTint {
+                    // Steady, and much fainter than the alarm: this is "soon", not "now".
+                    urgencyTint.opacity(timer.urgency == .imminent ? 0.22 : 0.11)
+                }
             }
         )
         .clipShape(shape)
-        .overlay(
-            shape.strokeBorder(
-                firing ? Color.red.opacity(blink ? 1 : 0.25) : Color.primary.opacity(0.12),
-                lineWidth: firing ? 3 : 1)
-        )
-        // A plain, non-repeating animation on a value that only changes while firing:
-        // nothing is left running once the alarm is dismissed.
+        .overlay(shape.strokeBorder(borderColor, lineWidth: borderWidth))
+        // Plain, non-repeating animations on values that settle: `blink` only changes
+        // while firing, `urgency` at most twice per countdown. Nothing is left
+        // interpolating once either is over.
         .animation(.easeInOut(duration: 0.18), value: blink)
+        .animation(.easeInOut(duration: 0.35), value: timer.urgency)
         .contextMenu {
             Button(ui.collapsed ? "Expand" : "Collapse") { ui.collapsed.toggle() }
             Button("Test alarm") { timer.previewAlarm() }
+            Button("Test disk alert") { disk.previewChime() }
             Divider()
             Button("Quit Overlay") { NSApp.terminate(nil) }
         }
@@ -112,6 +139,22 @@ struct ContentView: View {
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(Color.primary)
+            // Only while held. A power assertion nobody can see is a laptop that never
+            // sleeps in a bag, so it costs 10 pt to make it impossible to forget.
+            if wake.isActive {
+                Image(systemName: "cup.and.saucer.fill")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Color.green)
+            }
+            // Silent while there is nothing to say, so the collapsed pill stays the size
+            // it has always been in the healthy case.
+            if disk.tier != .ok {
+                Circle()
+                    .fill(diskColor)
+                    .frame(width: 7, height: 7)
+                    .overlay(Circle().strokeBorder(Color.black.opacity(0.15), lineWidth: 0.5))
+                    .help("Low disk space — \(disk.freeText) free")
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -134,6 +177,8 @@ struct ContentView: View {
             header
             Divider().opacity(0.5)
             timerSection
+            Divider().opacity(0.5)
+            systemSection
             Divider().opacity(0.5)
             traceSection
         }
@@ -183,11 +228,15 @@ struct ContentView: View {
             if timer.state == .idle {
                 Slider(value: $timer.durationMinutes, in: 1...60, step: 1)
                     .controlSize(.small)
-                Text("\(Int(timer.durationMinutes)) min")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .frame(width: 46, alignment: .trailing)
-                    .foregroundStyle(.secondary)
+                // Duration and the resulting wall-clock time, both live while dragging.
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("\(Int(timer.durationMinutes)) min")
+                        .foregroundStyle(.secondary)
+                    endsAtLabel
+                }
+                .font(.system(size: 10, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .frame(width: 52, alignment: .trailing)
                 Button("Start") { timer.start() }
                     .controlSize(.small)
             } else {
@@ -195,12 +244,91 @@ struct ContentView: View {
                     .font(.system(size: 20, weight: .medium, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(Color.primary)
+                if timer.state == .running {
+                    endsAtLabel
+                        .font(.system(size: 10, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                }
                 Spacer()
                 Button(timer.state == .fired ? "Dismiss" : "Stop") { timer.toggle() }
                     .controlSize(.small)
             }
         }
         .frame(height: 24)
+    }
+
+    // MARK: - System
+
+    private var systemSection: some View {
+        HStack(spacing: 8) {
+            keepAwakeButton
+            Spacer(minLength: 4)
+            diskReadout
+        }
+        .frame(height: 22)
+    }
+
+    /// Colour for the disk tier. Kept off the pill border on purpose: the border belongs
+    /// to the timer, and a disk that stays red for weeks would otherwise mask every
+    /// countdown warning.
+    private var diskColor: Color {
+        switch disk.tier {
+        case .ok: return .secondary
+        case .amber: return .yellow
+        case .red: return .red
+        }
+    }
+
+    private var diskReadout: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "internaldrive")
+                .font(.system(size: 10, weight: .semibold))
+            Text(disk.freeText)
+                .font(.system(size: 11, weight: .medium, design: .rounded))
+                .monospacedDigit()
+            if let trend = disk.trendText {
+                Text(trend)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+            }
+        }
+        .foregroundStyle(diskColor)
+        .help(disk.trendText == nil
+              ? "Free space on the boot volume"
+              : "Free space on the boot volume — at the current rate it runs out in \(disk.trendText!.dropFirst(2))")
+    }
+
+    /// A plain Button, not a SwiftUI `Toggle`. Toggles want key status to draw their
+    /// focus ring, and this panel is `.nonactivatingPanel` precisely so it never takes
+    /// focus away from a call app.
+    private var keepAwakeButton: some View {
+        Button(action: wake.toggle) {
+            HStack(spacing: 5) {
+                Image(systemName: wake.isActive ? "cup.and.saucer.fill" : "cup.and.saucer")
+                    .font(.system(size: 11, weight: .semibold))
+                Text(wake.isActive ? "Awake" : "Keep awake")
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .foregroundStyle(wake.isActive ? Color.green : Color.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                (wake.isActive ? Color.green : Color.secondary)
+                    .opacity(wake.isActive ? 0.18 : 0.08),
+                in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(wake.isActive
+              ? "Display and system sleep are held off — the screen will not lock. Click to release."
+              : "Hold off display and system sleep, so the screen does not lock")
+    }
+
+    /// "→ 14:56". Tertiary so it reads as an annotation on the duration rather than
+    /// competing with the clock in the header.
+    private var endsAtLabel: some View {
+        Text("→ \(timer.endsAtText)")
+            .foregroundStyle(.tertiary)
+            .help("When the alarm will go off")
     }
 
     private var traceSection: some View {

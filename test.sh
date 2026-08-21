@@ -34,6 +34,8 @@ run() {
 run AlarmWaveform  Sources/AlarmSound.swift
 run BlinkPhase     Sources/TimerModel.swift Sources/AlarmSound.swift Sources/Prefs.swift
 run ScreenGeometry Sources/OverlayPanel.swift Sources/Prefs.swift
+run PowerAssertions Sources/Wakefulness.swift
+run DiskLevels     Sources/DiskMonitor.swift Sources/AlarmSound.swift
 
 echo
 if [ "$FAILED" -eq 0 ]; then

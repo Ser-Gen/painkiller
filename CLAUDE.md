@@ -1,14 +1,15 @@
 # CLAUDE.md
 
-Compact always-on-top macOS overlay: mic mute, clock, countdown timer, Cloudflare trace
-lookup. Native Swift/AppKit, no dependencies. See PLAN.md for design rationale.
+Compact always-on-top macOS overlay: mic mute, clock, countdown timer, keep-awake
+toggle, free-disk watch, Cloudflare trace lookup. Native Swift/AppKit, no dependencies.
+See PLAN.md for design rationale.
 
 ## Commands
 
 ```sh
 ./build.sh                # swiftc → Overlay.app → ad-hoc sign  (~3 s)
 ./build.sh --install      # ...then ditto to /Applications, restart the LaunchAgent
-./test.sh                 # 3 suites, exits non-zero on failure
+./test.sh                 # 5 suites, exits non-zero on failure
 ./login-item.sh install   # LaunchAgent → the /Applications copy (also: uninstall|status)
 ```
 
@@ -21,11 +22,13 @@ Sources/
   ContentView.swift    SwiftUI: expanded + collapsed layouts, MicState
   MicController.swift  CoreAudio mute + in-use detection
   AlarmSound.swift     synthesized repeating alarm tone
-  TimerModel.swift     countdown, clock tick, blink phase
+  TimerModel.swift     countdown, clock tick, blink phase, end time, urgency
   TraceService.swift   cdn-cgi/trace fetch + parse
+  Wakefulness.swift    IOKit power assertions (keep-awake / no screen lock)
+  DiskMonitor.swift    free-space sampling, drain projection, chime policy
   HotKey.swift         Carbon global hotkey (⌥⌘M, hardcoded)
   Prefs.swift          UserDefaults
-Tests/{AlarmWaveform,BlinkPhase,ScreenGeometry}/main.swift
+Tests/{AlarmWaveform,BlinkPhase,ScreenGeometry,PowerAssertions,DiskLevels}/main.swift
 ```
 
 ## Non-obvious constraints
@@ -64,10 +67,44 @@ one. Both panels restore the same saved origin so they stack invisibly, and both
 register ⌥⌘M without error, so a press likely toggles twice and looks dead. Use
 `./build.sh --install` (which restarts the agent) rather than opening the dev copy.
 
+**There is no "prevent screen lock" API.** The idle lock is a consequence of display
+sleep and the screensaver, so `Wakefulness` holds `PreventUserIdleDisplaySleep` (plus
+the system-sleep one explicitly, rather than leaning on powerd's own "prevent sleep
+while display is on"). Assertions are not TCC-gated, so this keeps zero permissions. It
+cannot beat a manual lock, a lid close, or an MDM policy — those aren't idle timeouts.
+**Keep-awake is deliberately not persisted to Prefs**: the LaunchAgent starts this app
+at login, and a silently restored assertion is a laptop that never sleeps in a bag.
+Release is idempotent and runs from `toggle`, `deinit` *and* `willTerminate`; the kernel
+also drops assertions when the process dies, so a crash was never the risk.
+
+**Disk thresholds are absolute (8 GB / 2 GB), not proportional**, because this machine
+sits near 1.6% free — a percentage rule would latch on permanently and get trained away.
+Two behaviours in `DiskMonitor.nextChime` look like bugs and are not: the **first sample
+is adopted silently**, so launching into an already-red disk says nothing (only a
+*change* is news), and `settledTier` is a Schmitt trigger, so leaving a tier needs 1 GB
+of real recovery and a level hovering on a threshold cannot chatter. The rate trip is
+gated below amber, so a big download with headroom is ignored. The hourly red reminder
+is **deferred, not skipped, while the mic is in use** — `lastReminder` is left untouched
+so it lands right after the call instead of being lost for another hour.
+
+**`OVERLAY_DISK_FAKE` is the only practical way to exercise any of this.**
+`=1200000000` pins free space; `=20000000000@10000000000` simulates a drain (20 GB
+falling 10 GB/s) and is what drives the tiers, the projection and the chime in tests and
+by hand. The drain is anchored to when the spec is switched on, not to process launch.
+
+**Colour ownership is split on purpose.** The pill border and wash belong to the timer
+(steady yellow/orange in the last 15%/5%, red blink only while firing); the disk gets its
+own readout and its own collapsed dot. A disk that stays red for weeks would otherwise
+mask every countdown warning.
+
 **Countdown uses an absolute `fireDate`**, never a decrementing counter, so it survives
 sleep.
 
-**Testability seams:** `AlarmSound.makePattern` and `OverlayPanel.clamped` are internal
-(not private) so the waveform and geometry can be measured without a speaker or a second
-monitor. `OVERLAY_SILENT=1` runs the alarm without audio. Only a file named `main.swift`
-may hold top-level code, so each test suite is its own binary.
+**Testability seams:** `AlarmSound.makePattern`, `OverlayPanel.clamped`,
+`TimerModel.blinkPhase`/`urgencyLevel` and all of `DiskMonitor`'s statics are internal
+(not private) so waveform, geometry and the chime policy can be measured without a
+speaker, a second monitor or a full disk. `OVERLAY_SILENT=1` runs the alarm without
+audio; `DiskMonitor.init(interval:)` compresses the 5-minute window so the sampling loop
+can be driven end-to-end in a second. `PowerAssertions` shells out to `pmset -g
+assertions` — the only real authority on whether keep-awake worked. Only a file named
+`main.swift` may hold top-level code, so each test suite is its own binary.

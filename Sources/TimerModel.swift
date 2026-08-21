@@ -9,6 +9,11 @@ final class TimerModel: ObservableObject {
 
     enum State: Equatable { case idle, running, fired }
 
+    /// How close the countdown is to firing, as a share of the whole duration.
+    /// Drives a steady colour change on the pill — deliberately *not* a blink, which
+    /// stays exclusive to `.fired` so the alarm keeps its own signal.
+    enum Urgency: Equatable { case none, near, imminent }
+
     @Published var durationMinutes: Double = Prefs.durationMinutes {
         didSet { Prefs.durationMinutes = durationMinutes }
     }
@@ -22,11 +27,19 @@ final class TimerModel: ObservableObject {
     /// cannot get stuck — when `state` is not `.fired` there is no phase to report.
     @Published private(set) var blinkOn = false
     @Published private(set) var remaining: TimeInterval = 0
+    /// Never anything but `.none` unless the countdown is actually running.
+    @Published private(set) var urgency = Urgency.none
     /// Drives the clock display off the same tick.
     @Published private(set) var now = Date()
 
     /// Two flashes per second.
     static let blinkHalfPeriod: TimeInterval = 0.25
+
+    /// Fractions of the total duration at which the warning steps up. Proportional
+    /// rather than absolute, so a long timer warns proportionally early — at the cost
+    /// of a very short timer warning only briefly (15% of a minute is 9 seconds).
+    static let nearFraction = 0.15
+    static let imminentFraction = 0.05
 
     private var fireDate: Date?
     private var firedAt: Date?
@@ -94,7 +107,7 @@ final class TimerModel: ObservableObject {
 
     private func tick() {
         now = Date()
-        defer { updateBlink() }
+        defer { updateBlink(); updateUrgency() }
         guard state == .running, let fireDate else {
             if state == .idle { remaining = durationMinutes * 60 }
             return
@@ -125,6 +138,24 @@ final class TimerModel: ObservableObject {
         Int(elapsed / blinkHalfPeriod) % 2 == 0
     }
 
+    /// Gated on `.running` in one place, so "warning colour while idle" is as
+    /// unrepresentable as "blinking while idle" — the bug this codebase already had once.
+    private func updateUrgency() {
+        let next = state == .running
+            ? Self.urgencyLevel(remaining: remaining, total: durationMinutes * 60)
+            : Urgency.none
+        if next != urgency { urgency = next }
+    }
+
+    /// Pure so the thresholds can be tested without running a countdown.
+    static func urgencyLevel(remaining: TimeInterval, total: TimeInterval) -> Urgency {
+        guard total > 0, remaining > 0 else { return .none }
+        let fraction = remaining / total
+        if fraction <= imminentFraction { return .imminent }
+        if fraction <= nearFraction { return .near }
+        return .none
+    }
+
     // MARK: - Formatting
 
     /// mm:ss, rounding up so a fresh 25-minute timer reads "25:00" rather than "24:59".
@@ -133,10 +164,28 @@ final class TimerModel: ObservableObject {
         return String(format: "%02d:%02d", total / 60, total % 60)
     }
 
-    var clockText: String {
+    /// Built once: `clockText` is read on every 4 Hz tick, and DateFormatter is
+    /// expensive enough to be worth not rebuilding 240 times a minute.
+    private static let hhmm: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "HH:mm"
-        return f.string(from: now)
+        return f
+    }()
+
+    var clockText: String { Self.hhmm.string(from: now) }
+
+    /// When the alarm will go off.
+    ///
+    /// While running this is the real `fireDate`. While idle it is projected from
+    /// `durationMinutes`, which is `@Published`, so dragging the slider moves the
+    /// answer immediately rather than waiting for the next tick.
+    var endsAt: Date {
+        fireDate ?? now.addingTimeInterval(durationMinutes * 60)
     }
+
+    /// Truncated to the minute, like `clockText` — so a 25-minute timer started at
+    /// 14:31 reads "14:31 → 14:56" and the difference on screen is the duration the
+    /// user asked for. Rounding would show 14:57 and look off by one.
+    var endsAtText: String { Self.hhmm.string(from: endsAt) }
 }
