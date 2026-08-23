@@ -87,6 +87,25 @@ gated below amber, so a big download with headroom is ignored. The hourly red re
 is **deferred, not skipped, while the mic is in use** — `lastReminder` is left untouched
 so it lands right after the call instead of being lost for another hour.
 
+**A stale disk reading must never be shown as fact.** `readFreeBytes` returns `Int64?`:
+nil is a *failed read*, `0` is a genuine empty disk — the loudest emergency there is.
+Collapsing the two behind `guard bytes > 0 else { return }` once froze every published
+value for 34 hours while the clock kept ticking, leaving a confident number and a live
+"↓ 18m" on screen. `isStale` is therefore computed **against the clock at render time**,
+not published from the poller — a watchdog driven by the thing it watches is no watchdog
+at all. It works because the view re-renders several times a second off `TimerModel`'s
+tick. `freeText`/`trendText`/`displayTier` all withdraw themselves when stale, so no
+mechanism — dead timer, failing reads, a cause still unknown — can leave a lie on
+screen. `restartPolling` on `NSWorkspace.didWakeNotification` re-arms the timer and
+*discards the sample history*: a sample from before a ten-hour sleep paired with one
+from after describes a drain that never happened.
+
+**Projections need evidence.** The slope needs `minimumSamples` (5, so 40 s of history,
+which is also what stops a projection reappearing straight after a wake) and must exceed
+`minimumDrainRate` (200 KB/s). Ordinary background churn on this machine runs at roughly
+100 KB/s; without that floor, dividing a nearly-full disk by it yields a confident
+deadline that never arrives.
+
 **`OVERLAY_DISK_FAKE` is the only practical way to exercise any of this.**
 `=1200000000` pins free space; `=20000000000@10000000000` simulates a drain (20 GB
 falling 10 GB/s) and is what drives the tiers, the projection and the chime in tests and

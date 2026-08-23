@@ -55,6 +55,16 @@ final class DiskMonitor: ObservableObject {
     static let chimeDuration: TimeInterval = 2.5
     /// Above this, a projection is technically true but useless; don't show it.
     static let projectionDisplayLimit: TimeInterval = 2 * 60 * 60
+    /// A reading older than three sampling intervals is not presented as fact.
+    static let defaultStaleAfter: TimeInterval = sampleInterval * 3
+    /// Drains slower than this are treated as flat. Ordinary background churn — caches,
+    /// logs, Spotlight — leaves a small persistent negative slope; dividing a nearly-full
+    /// disk by it produces a confident-looking deadline that never arrives.
+    static let minimumDrainRate: Double = 200_000   // 200 KB/s
+    /// A slope fitted over fewer samples than this is noise. At the real interval this
+    /// is 40 s of history, which is also what stops a projection appearing straight
+    /// after a wake, when the sample history has just been discarded.
+    static let minimumSamples = 5
 
     // MARK: - Published state
 
@@ -77,17 +87,45 @@ final class DiskMonitor: ObservableObject {
     private var samples: [(date: Date, free: Int64)] = []
     private var chimeState = ChimeState()
     private var poller: Timer?
+    private let interval: TimeInterval
+    private let staleAfter: TimeInterval
+    /// When the last *successful* reading landed. Nil until the first one arrives.
+    private var lastSampleAt: Date?
     private let chimeSound = AlarmSound()
     private var chimeStop: Timer?
 
-    /// `interval` is injectable purely so a test can compress a five-minute window into
-    /// a second; nothing in the app passes it.
+    /// `interval` and `staleAfter` are injectable purely so a test can compress a
+    /// five-minute window into a second and age a reading without waiting 30 s for it;
+    /// nothing in the app passes either.
     init(isMicLive: @escaping () -> Bool = { false },
          isAlarmRinging: @escaping () -> Bool = { false },
-         interval: TimeInterval = DiskMonitor.sampleInterval) {
+         interval: TimeInterval = DiskMonitor.sampleInterval,
+         staleAfter: TimeInterval = DiskMonitor.defaultStaleAfter) {
         self.isMicLive = isMicLive
         self.isAlarmRinging = isAlarmRinging
+        self.interval = interval
+        self.staleAfter = staleAfter
         sample()
+        armPoller()
+
+        // Sleep/wake is the likeliest thing to disturb a timer that has to survive for
+        // weeks, and this app is started at login and never quit. Re-arming on wake
+        // makes the monitor self-healing rather than trusting one Timer forever.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(didWake),
+            name: NSWorkspace.didWakeNotification, object: nil)
+    }
+
+    deinit {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        poller?.invalidate()
+        chimeStop?.invalidate()
+    }
+
+    @objc private func didWake() { restartPolling() }
+
+    private func armPoller() {
+        poller?.invalidate()
         // .common so sampling continues while a slider is being dragged, matching
         // TimerModel's ticker.
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
@@ -95,11 +133,6 @@ final class DiskMonitor: ObservableObject {
         }
         RunLoop.main.add(t, forMode: .common)
         poller = t
-    }
-
-    deinit {
-        poller?.invalidate()
-        chimeStop?.invalidate()
     }
 
     // MARK: - Sampling
@@ -117,7 +150,11 @@ final class DiskMonitor: ObservableObject {
     ///
     /// The draining form is the only way to see the rate trip and the "↓ 18m" readout
     /// without waiting for a real runaway process.
-    static func readFreeBytes() -> Int64 {
+    /// Nil means *the reading failed* — which is emphatically not the same as zero bytes
+    /// free. Zero is the loudest emergency this monitor exists to report, so the two
+    /// must never collapse into the same value. They previously did, and the guard that
+    /// discarded "0" silently froze every published value indefinitely.
+    static func readFreeBytes() -> Int64? {
         if let fake = ProcessInfo.processInfo.environment["OVERLAY_DISK_FAKE"] {
             let parts = fake.split(separator: "@")
             if let start = Int64(parts.first ?? "") {
@@ -128,14 +165,21 @@ final class DiskMonitor: ObservableObject {
             }
         }
         let url = URL(fileURLWithPath: "/")
-        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage ?? 0
+        guard let values = try? url.resourceValues(
+                forKeys: [.volumeAvailableCapacityForImportantUsageKey]),
+              let bytes = values.volumeAvailableCapacityForImportantUsage
+        else { return nil }
+        return bytes
     }
 
     private func sample() {
         let now = Date()
-        let bytes = Self.readFreeBytes()
-        guard bytes > 0 else { return }
+        // A failed read leaves every published value alone and, crucially, leaves
+        // `lastSampleAt` alone too — so `isStale` starts reporting "unknown" by itself
+        // once the last good reading ages out. Failing to read is information; silently
+        // continuing to show an old number is not.
+        guard let bytes = Self.readFreeBytes() else { return }
+        lastSampleAt = now
 
         samples.append((now, bytes))
         samples.removeAll { now.timeIntervalSince($0.date) > Self.window }
@@ -148,6 +192,16 @@ final class DiskMonitor: ObservableObject {
                                     micLive: isMicLive(), now: now, state: &chimeState)
         tier = chimeState.announcedTier ?? Self.tier(free: bytes)
         if reason != nil { chime() }
+    }
+
+    /// Discards the sample history and takes a fresh reading. Used on wake: a sample
+    /// from before a ten-hour sleep paired with one from after it describes a drain that
+    /// never happened, and the regression would happily report a deadline from it.
+    func restartPolling() {
+        samples.removeAll()
+        timeToEmpty = nil
+        sample()
+        armPoller()
     }
 
     // MARK: - Pure policy
@@ -182,8 +236,12 @@ final class DiskMonitor: ObservableObject {
     /// Least-squares fit over the window. Negative while space is being consumed.
     /// Regression rather than first-versus-last so one anomalous sample cannot
     /// manufacture a drain that isn't happening.
+    ///
+    /// Returns 0 — meaning "no trend worth reporting" — unless the window is populated
+    /// enough and the drain is faster than ordinary background churn. A projection is a
+    /// strong claim, and it should take real evidence to make one.
     static func slopeBytesPerSecond(_ samples: [(date: Date, free: Int64)]) -> Double {
-        guard samples.count >= 2 else { return 0 }
+        guard samples.count >= minimumSamples else { return 0 }
         let origin = samples[0].date.timeIntervalSince1970
         let xs = samples.map { $0.date.timeIntervalSince1970 - origin }
         let ys = samples.map { Double($0.free) }
@@ -198,7 +256,8 @@ final class DiskMonitor: ObservableObject {
             denominator += dx * dx
         }
         guard denominator > 0 else { return 0 }
-        return numerator / denominator
+        let slope = numerator / denominator
+        return abs(slope) < minimumDrainRate ? 0 : slope
     }
 
     /// Nil unless space is actually falling — a flat or rising disk has no deadline.
@@ -294,13 +353,33 @@ final class DiskMonitor: ObservableObject {
         return gb < 10 ? String(format: "%.1f GB", gb) : String(format: "%.0f GB", gb)
     }
 
-    var freeText: String { Self.freeText(free) }
+    /// True when no successful reading has landed recently.
+    ///
+    /// Computed against the clock rather than published from the poller, so that a
+    /// poller which has stopped firing — for *any* reason, including one not yet
+    /// understood — still cannot leave a confident number on screen. The view re-renders
+    /// several times a second off `TimerModel`'s tick, so this is re-evaluated
+    /// continuously without needing a timer of its own. That is the point: a watchdog
+    /// driven by the thing it watches is no watchdog at all.
+    var isStale: Bool {
+        guard let lastSampleAt else { return true }
+        return Date().timeIntervalSince(lastSampleAt) > staleAfter
+    }
+
+    /// "—" rather than a number the app can no longer stand behind.
+    var freeText: String { isStale ? "—" : Self.freeText(free) }
 
     /// "↓ 18m" while a meaningful deadline exists, otherwise nothing. A projection of
-    /// three days is technically true and completely useless.
+    /// three days is technically true and completely useless — and a projection from a
+    /// stale reading is worse than useless.
     var trendText: String? {
-        guard let timeToEmpty, timeToEmpty < Self.projectionDisplayLimit else { return nil }
+        guard !isStale, let timeToEmpty,
+              timeToEmpty < Self.projectionDisplayLimit else { return nil }
         let minutes = Int((timeToEmpty / 60).rounded())
         return minutes < 60 ? "↓ \(minutes)m" : "↓ \(minutes / 60)h"
     }
+
+    /// The tier to *display*: a stale reading has no tier, so a red dot cannot outlive
+    /// the data that justified it.
+    var displayTier: Tier? { isStale ? nil : tier }
 }

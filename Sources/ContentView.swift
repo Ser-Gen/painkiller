@@ -147,8 +147,9 @@ struct ContentView: View {
                     .foregroundStyle(Color.green)
             }
             // Silent while there is nothing to say, so the collapsed pill stays the size
-            // it has always been in the healthy case.
-            if disk.tier != .ok {
+            // it has always been in the healthy case. A stale reading says nothing
+            // either — `displayTier` is nil then, so the dot cannot outlive its data.
+            if let shown = disk.displayTier, shown != .ok {
                 Circle()
                     .fill(diskColor)
                     .frame(width: 7, height: 7)
@@ -272,7 +273,8 @@ struct ContentView: View {
     /// to the timer, and a disk that stays red for weeks would otherwise mask every
     /// countdown warning.
     private var diskColor: Color {
-        switch disk.tier {
+        switch disk.displayTier {
+        case .none: return .secondary      // stale — no colour to claim
         case .ok: return .secondary
         case .amber: return .yellow
         case .red: return .red
@@ -293,9 +295,8 @@ struct ContentView: View {
             }
         }
         .foregroundStyle(diskColor)
-        .help(disk.trendText == nil
-              ? "Free space on the boot volume"
-              : "Free space on the boot volume — at the current rate it runs out in \(disk.trendText!.dropFirst(2))")
+        .opacity(disk.isStale ? 0.5 : 1)
+        .help(diskHelp)
     }
 
     /// A plain Button, not a SwiftUI `Toggle`. Toggles want key status to draw their
@@ -321,6 +322,12 @@ struct ContentView: View {
         .help(wake.isActive
               ? "Display and system sleep are held off — the screen will not lock. Click to release."
               : "Hold off display and system sleep, so the screen does not lock")
+    }
+
+    private var diskHelp: String {
+        if disk.isStale { return "Disk reading is stale — no successful sample recently" }
+        guard let trend = disk.trendText else { return "Free space on the boot volume" }
+        return "Free space on the boot volume — at the current rate it runs out in \(trend.dropFirst(2))"
     }
 
     /// "→ 14:56". Tertiary so it reads as an annotation on the duration rather than

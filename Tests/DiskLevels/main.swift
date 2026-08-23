@@ -62,6 +62,21 @@ check("drain rate is 10 MB/s", abs(draining + 10_000_000) < 1000, String(format:
 let filling = Monitor.slopeBytesPerSecond(window(from: gb(4), count: 30, perSample: -50_000_000))
 check("freeing space reads positive", filling > 0)
 
+// A short or thinly-populated window is not evidence of a trend.
+check("too few samples is no trend",
+      Monitor.slopeBytesPerSecond(window(from: gb(4), count: 3, perSample: 100_000_000)) == 0)
+// A genuinely fast drain is reported however tightly the samples are spaced — the
+// floor is on the *rate*, not on how long we have been watching.
+check("a fast drain over a short span still counts",
+      Monitor.slopeBytesPerSecond(window(from: gb(4), count: 10, perSample: 100_000_000,
+                                         interval: 1)) < 0)
+
+// Background churn must not be dressed up as a deadline. This is what produced a
+// permanent "↓ 18m" on a disk that was not meaningfully draining.
+let churn = Monitor.slopeBytesPerSecond(window(from: gb(4), count: 30, perSample: 1_000_000))
+check("background churn reads as flat", churn == 0, String(format: "%.0f B/s", churn))
+check("and so yields no deadline", Monitor.timeToEmpty(free: gb(4), slope: churn) == nil)
+
 check("no deadline while flat", Monitor.timeToEmpty(free: gb(4), slope: 0) == nil)
 check("no deadline while recovering", Monitor.timeToEmpty(free: gb(4), slope: 5_000_000) == nil)
 if let tte = Monitor.timeToEmpty(free: gb(4), slope: -10_000_000) {
@@ -186,11 +201,50 @@ check("zero reads cleanly", Monitor.freeText(0) == "0.0 GB", Monitor.freeText(0)
 
 // The real sampler, against the real disk. Only that it produces something sane.
 let live = Monitor.readFreeBytes()
-check("reads the real volume", live > 0, Monitor.freeText(live))
+check("reads the real volume", (live ?? 0) > 0, live.map(Monitor.freeText) ?? "READ FAILED")
 
 setenv("OVERLAY_DISK_FAKE", "1500000000", 1)
 check("the test override takes effect", Monitor.readFreeBytes() == 1_500_000_000)
-check("and drives the tier", Monitor.tier(free: Monitor.readFreeBytes()) == .red)
+check("and drives the tier", Monitor.tier(free: Monitor.readFreeBytes() ?? -1) == .red)
+
+// Zero free bytes is the loudest emergency this monitor exists to report. It must be a
+// real reading, never confused with a failed one — collapsing the two is what let a
+// stale number sit on screen indefinitely.
+setenv("OVERLAY_DISK_FAKE", "0", 1)
+check("zero free is a reading, not a failure", Monitor.readFreeBytes() == 0)
+check("and it reads as red", Monitor.tier(free: 0) == .red)
+unsetenv("OVERLAY_DISK_FAKE")
+
+// MARK: - Staleness
+//
+// The regression this guards: the readout kept displaying a confident number and a live
+// "↓ 18m" for 34 hours after sampling had stopped. Whatever stops the poller, the
+// display must not claim to know something it doesn't.
+
+setenv("OVERLAY_DISK_FAKE", "4000000000", 1)
+
+// A poller that will never fire again, so the single initial reading just ages.
+let frozen = Monitor(interval: 3600, staleAfter: 0.2)
+check("a fresh reading is not stale", frozen.isStale == false)
+check("and shows a number", frozen.freeText == "4.0 GB", frozen.freeText)
+check("and has a tier to show", frozen.displayTier == .amber)
+
+RunLoop.main.run(until: Date().addingTimeInterval(0.4))
+
+// Nothing published changed — only the clock moved. That is the whole point: the
+// display stops making claims on its own, without needing the dead poller's help.
+check("the reading goes stale on its own", frozen.isStale, "no timer had to notice")
+check("the number is withdrawn", frozen.freeText == "—", frozen.freeText)
+check("the projection is withdrawn", frozen.trendText == nil)
+check("and the tier stops being displayable", frozen.displayTier == nil,
+      "a red dot must not outlive the data that justified it")
+check("but the last raw reading is retained", frozen.free == 4_000_000_000,
+      "withdrawn from display, not forgotten")
+
+// Recovery: a fresh sample must clear staleness again.
+frozen.restartPolling()
+check("sampling again clears it", frozen.isStale == false)
+check("and the number comes back", frozen.freeText == "4.0 GB", frozen.freeText)
 unsetenv("OVERLAY_DISK_FAKE")
 
 // MARK: - The sampling loop, end to end
