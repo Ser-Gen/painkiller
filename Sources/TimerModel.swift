@@ -175,6 +175,37 @@ final class TimerModel: ObservableObject {
 
     var clockText: String { Self.hhmm.string(from: now) }
 
+    /// Pinned to English, like `clockText`, rather than following the system locale.
+    /// The panel's own labels ("Muted · in call", "Keep awake", "Start") are hardcoded
+    /// English, so a localised date would be the only translated string on screen.
+    /// Deliberate consequence: this stays "Sun 23 Aug" on a Russian system.
+    ///
+    /// Day-month order to sit with the 24-hour clock above it, and abbreviated so the
+    /// width is bounded — every English weekday and month abbreviates to three letters,
+    /// so this is never wider than "Sun 23 Aug".
+    private static let dayAndDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE d MMM"
+        return f
+    }()
+
+    /// The full date, for the tooltip — it is the only place the year appears.
+    private static let longDate: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateStyle = .full
+        f.timeStyle = .none
+        return f
+    }()
+
+    /// Pure, so the format can be checked against known dates rather than whatever
+    /// today happens to be.
+    static func dayAndDateText(for date: Date) -> String { dayAndDate.string(from: date) }
+
+    var dateText: String { Self.dayAndDateText(for: now) }
+    var longDateText: String { Self.longDate.string(from: now) }
+
     /// When the alarm will go off.
     ///
     /// While running this is the real `fireDate`. While idle it is projected from

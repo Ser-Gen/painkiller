@@ -120,4 +120,58 @@ check("end time text is HH:mm", model.endsAtText.count == 5 && model.endsAtText.
       model.endsAtText)
 model.stop()
 
+// MARK: - Day and date
+//
+// Pinned to English, so these can assert exact strings. That pin is the point of the
+// checks below: this machine runs a ru_RU locale, and the date must not follow it.
+
+func on(_ year: Int, _ month: Int, _ day: Int) -> Date {
+    var c = DateComponents()
+    (c.year, c.month, c.day, c.hour) = (year, month, day, 12)
+    return Calendar.current.date(from: c)!
+}
+
+check("formats as 'EEE d MMM'", TimerModel.dayAndDateText(for: on(2026, 8, 23)) == "Sun 23 Aug",
+      TimerModel.dayAndDateText(for: on(2026, 8, 23)))
+check("single-digit days are not padded",
+      TimerModel.dayAndDateText(for: on(2026, 8, 3)) == "Mon 3 Aug",
+      TimerModel.dayAndDateText(for: on(2026, 8, 3)))
+check("stays English on a ru_RU system",
+      TimerModel.dayAndDateText(for: on(2026, 1, 1)) == "Thu 1 Jan",
+      "system locale is \(Locale.current.identifier)")
+check("months abbreviate to three letters",
+      TimerModel.dayAndDateText(for: on(2026, 12, 25)) == "Fri 25 Dec",
+      TimerModel.dayAndDateText(for: on(2026, 12, 25)))
+
+// The width has to be bounded, because the header has no room to grow.
+var widest = 0
+for day in 0..<366 {
+    widest = max(widest, TimerModel.dayAndDateText(for: on(2026, 1, 1)
+        .addingTimeInterval(Double(day) * 86_400)).count)
+}
+check("never wider than 'Sun 23 Aug'", widest == 10, "\(widest) chars")
+
+// Midday local time, so adding an hour cannot cross midnight and confuse the checks.
+let midday = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)
+
+check("it is stable within a day",
+      TimerModel.dayAndDateText(for: midday)
+          == TimerModel.dayAndDateText(for: midday.addingTimeInterval(3600)))
+
+// Seven consecutive days must produce seven distinct weekday names — catches a format
+// that dropped the weekday field entirely.
+var weekdays = Set<String>()
+for day in 0..<7 {
+    let text = TimerModel.dayAndDateText(for: midday.addingTimeInterval(Double(day) * 86_400))
+    weekdays.insert(String(text.prefix(3)))
+}
+check("a week has seven distinct weekday names", weekdays.count == 7,
+      weekdays.sorted().joined(separator: " "))
+
+check("the model reports today", model.dateText == TimerModel.dayAndDateText(for: Date()),
+      model.dateText)
+check("the tooltip carries the year",
+      model.longDateText.contains("\(Calendar.current.component(.year, from: Date()))"),
+      model.longDateText)
+
 summarize()

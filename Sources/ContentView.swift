@@ -209,9 +209,20 @@ struct ContentView: View {
 
             Spacer(minLength: 4)
 
-            Text(timer.clockText)
-                .font(.system(size: 15, weight: .medium, design: .rounded))
-                .monospacedDigit()
+            // Date above the time rather than beside it: the header already carries the
+            // mic label, which can run to "Muted · in call", and stacking costs no
+            // horizontal room the longest label might need.
+            VStack(alignment: .trailing, spacing: -1) {
+                Text(timer.dateText)
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(timer.clockText)
+                    .font(.system(size: 15, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+            }
+            .fixedSize()
+            .help(timer.longDateText)
 
             Button { ui.collapsed = true } label: {
                 Image(systemName: "chevron.up")
