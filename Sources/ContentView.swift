@@ -341,12 +341,18 @@ struct ContentView: View {
         return "Free space on the boot volume — at the current rate it runs out in \(trend.dropFirst(2))"
     }
 
-    /// "→ 14:56". Tertiary so it reads as an annotation on the duration rather than
-    /// competing with the clock in the header.
+    /// "→ 14:56", in the same colour as the countdown itself.
+    ///
+    /// This was tertiary at first, on the theory that it annotates the duration. At 25%
+    /// contrast over a blurred HUD background it was simply hard to read, and it is not
+    /// an annotation — when the alarm goes off is the thing being asked. The arrow stays
+    /// secondary so the glyph does not compete with the digits.
     private var endsAtLabel: some View {
-        Text("→ \(timer.endsAtText)")
-            .foregroundStyle(.tertiary)
-            .help("When the alarm will go off")
+        HStack(spacing: 2) {
+            Text("→").foregroundStyle(.secondary)
+            Text(timer.endsAtText).foregroundStyle(Color.primary)
+        }
+        .help("When the alarm will go off")
     }
 
     private var traceSection: some View {
