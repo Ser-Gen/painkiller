@@ -4,7 +4,6 @@ Painkiller — a compact always-on-top macOS overlay: mic mute, clock, countdown
 timer, keep-awake toggle, free-disk watch, Cloudflare trace lookup. Native
 Swift/AppKit, no dependencies. See PLAN.md for design rationale.
 
-The app is named Painkiller; the project directory is still `overlay-app`.
 
 ## Commands
 
