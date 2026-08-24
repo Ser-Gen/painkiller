@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isMicLive: { [weak self] in self?.mic.isInUse ?? false },
         isAlarmRinging: { [weak self] in self?.timer.state == .fired })
 
-    private var panel: OverlayPanel!
+    private var panel: PainkillerPanel!
     private var hotKey: HotKey?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // the pill without any hardcoded geometry.
         controller.sizingOptions = [.preferredContentSize]
 
-        panel = OverlayPanel(contentViewController: controller)
+        panel = PainkillerPanel(contentViewController: controller)
         panel.restorePosition()
         panel.orderFrontRegardless()
 

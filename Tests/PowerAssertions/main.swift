@@ -23,7 +23,7 @@ func assertedTypes() -> Set<String> {
     let output = String(decoding: data, as: UTF8.self)
 
     // Lines look like:
-    //   pid 123(Tests): [0x...] 00:00:01 PreventUserIdleDisplaySleep named: "Overlay — keep awake"
+    //   pid 123(Tests): [0x...] 00:00:01 PreventUserIdleDisplaySleep named: "Painkiller — keep awake"
     let mine = "pid \(ProcessInfo.processInfo.processIdentifier)("
     var types: Set<String> = []
     for line in output.split(separator: "\n") where line.contains(mine) {

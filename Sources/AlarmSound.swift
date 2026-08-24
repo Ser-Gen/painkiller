@@ -29,10 +29,10 @@ final class AlarmSound {
 
     // MARK: - Control
 
-    /// Tests set `OVERLAY_SILENT=1` so the suite can exercise the alarm state machine
+    /// Tests set `PAINKILLER_SILENT=1` so the suite can exercise the alarm state machine
     /// without filling the room with 1 kHz beeps.
     private static var isSilenced: Bool {
-        ProcessInfo.processInfo.environment["OVERLAY_SILENT"] == "1"
+        ProcessInfo.processInfo.environment["PAINKILLER_SILENT"] == "1"
     }
 
     func start() {

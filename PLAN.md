@@ -1,4 +1,4 @@
-# Overlay — implementation plan
+# Painkiller — implementation plan
 
 A compact always-on-top macOS overlay: mic mute toggle, clock, countdown timer, and a
 Cloudflare trace button. Built with the toolchain already on this machine.
@@ -47,7 +47,7 @@ overlay-app/
   Info.plist            # LSUIElement=true, bundle id, version
   Sources/
     main.swift          # NSApplication bootstrap, .accessory policy
-    OverlayPanel.swift  # NSPanel subclass: floating, non-activating, all-Spaces
+    PainkillerPanel.swift  # NSPanel subclass: floating, non-activating, all-Spaces
     MicController.swift # CoreAudio mute, in-use detection, device-change observation
     HotKey.swift        # Carbon RegisterEventHotKey wrapper
     TimerModel.swift    # fire-date countdown + alert
@@ -56,7 +56,7 @@ overlay-app/
     Prefs.swift         # UserDefaults: position, collapsed state, last duration
 ```
 
-### Window behavior (`OverlayPanel.swift`)
+### Window behavior (`PainkillerPanel.swift`)
 
 - `NSPanel`, styleMask `[.borderless, .nonactivatingPanel]`, `isFloatingPanel = true`.
 - `level = .statusBar` (25). `.screenSaver` (1000) is held in reserve — it sits above
@@ -66,7 +66,7 @@ overlay-app/
 - `hidesOnDeactivate = false`, clear background, `NSVisualEffectView` blur behind.
 - `isMovableByWindowBackground = true` for dragging; frame persisted to `UserDefaults`.
 - Re-clamped fully on-screen on `didChangeScreenParameters` *and* on window resize.
-  `OverlayPanel.clamped(_:to:)` is pure, so multi-monitor behaviour is tested without
+  `PainkillerPanel.clamped(_:to:)` is pure, so multi-monitor behaviour is tested without
   unplugging anything. Programmatic relocations are not saved, so the user's chosen spot
   returns when a display does.
 
@@ -174,7 +174,7 @@ entitlement needed.
 
 ### Build (`build.sh`)
 
-`swiftc -O Sources/*.swift -o Overlay`, assemble `Overlay.app/Contents/{MacOS,Resources}`,
+`swiftc -O Sources/*.swift -o Painkiller`, assemble `Painkiller.app/Contents/{MacOS,Resources}`,
 write `Info.plist`, then `codesign -s - --force` (ad-hoc). A stable bundle id plus a
 stable ad-hoc signature keeps any future permission grants from resetting on rebuild.
 Full rebuild should take a few seconds.
@@ -224,8 +224,8 @@ display arrangements.
 The suite is verified to fail when the code is broken — deliberately regressing each of
 the three areas produces a non-zero exit and names the broken behaviour.
 
-Two seams exist purely for testability, both narrow: `OVERLAY_SILENT=1` runs the alarm
-state machine without audio, and `AlarmSound.makePattern` / `OverlayPanel.clamped` are
+Two seams exist purely for testability, both narrow: `PAINKILLER_SILENT=1` runs the alarm
+state machine without audio, and `AlarmSound.makePattern` / `PainkillerPanel.clamped` are
 internal rather than private so the waveform and the geometry can be measured without a
 speaker or a second monitor.
 

@@ -1,13 +1,15 @@
 # CLAUDE.md
 
-Compact always-on-top macOS overlay: mic mute, clock, countdown timer, keep-awake
-toggle, free-disk watch, Cloudflare trace lookup. Native Swift/AppKit, no dependencies.
-See PLAN.md for design rationale.
+Painkiller — a compact always-on-top macOS overlay: mic mute, clock, countdown
+timer, keep-awake toggle, free-disk watch, Cloudflare trace lookup. Native
+Swift/AppKit, no dependencies. See PLAN.md for design rationale.
+
+The app is named Painkiller; the project directory is still `overlay-app`.
 
 ## Commands
 
 ```sh
-./build.sh                # swiftc → Overlay.app → ad-hoc sign  (~3 s)
+./build.sh                # swiftc → Painkiller.app → ad-hoc sign  (~3 s)
 ./build.sh --install      # ...then ditto to /Applications, restart the LaunchAgent
 ./test.sh                 # 5 suites, exits non-zero on failure
 ./login-item.sh install   # LaunchAgent → the /Applications copy (also: uninstall|status)
@@ -18,9 +20,9 @@ See PLAN.md for design rationale.
 ```
 Sources/
   main.swift           NSApplication bootstrap, .accessory policy, wiring
-  OverlayPanel.swift   NSPanel: floating, non-activating, screen clamping
+  PainkillerPanel.swift   NSPanel: floating, non-activating, screen clamping
   ContentView.swift    SwiftUI: expanded + collapsed layouts, MicState
-  MicController.swift  CoreAudio mute + in-use detection
+  MicController.swift  CoreAudio mute of every input device + in-use detection
   AlarmSound.swift     synthesized repeating alarm tone
   TimerModel.swift     countdown, clock tick, blink phase, end time, urgency
   TraceService.swift   cdn-cgi/trace fetch + parse
@@ -28,7 +30,8 @@ Sources/
   DiskMonitor.swift    free-space sampling, drain projection, chime policy
   HotKey.swift         Carbon global hotkey (⌥⌘M, hardcoded)
   Prefs.swift          UserDefaults
-Tests/{AlarmWaveform,BlinkPhase,ScreenGeometry,PowerAssertions,DiskLevels}/main.swift
+Tests/{AlarmWaveform,BlinkPhase,ScreenGeometry,PowerAssertions,DiskLevels,
+       MicDevices}/main.swift
 ```
 
 ## Non-obvious constraints
@@ -44,8 +47,26 @@ permission dialog.
 
 **Mic mute is HAL-level**, so Zoom/Meet won't sync their own buttons. Strategy chain is
 mute → per-channel volume → `.unsupported` (must show as unsupported, never fail
-silently). "In use" comes from `kAudioDevicePropertyDeviceIsRunningSomewhere` — free,
-but default-device-only and can false-positive on dictation.
+silently). "In use" comes from `kAudioDevicePropertyDeviceIsRunningSomewhere` — free, but
+it can false-positive on dictation.
+
+**Every input device is muted, never just the default one.**
+`kAudioHardwarePropertyDefaultInputDevice` is a *system* preference, and a call app is
+free to ignore it: Zoom/Meet/Teams remember a device by UID and keep using it after macOS
+switches the default, which connecting a Bluetooth headset does automatically. Binding to
+the default alone therefore mutes a mic nobody is recording from while the call still
+hears you — and names that same wrong device on the pill. There is no API for "the device
+*that* process is capturing from", so muting all of them is the only correct answer.
+Three consequences worth keeping: `isMuted` is true only when **every** controllable
+device is muted (anything weaker prints a lie); a device arriving while muted is muted on
+arrival via `desiredMuted`, or connecting a headset mid-call silently reopens your mic
+under a pill that still says "Muted"; and `summaryName` prefers the device that is
+*capturing* over the default, because that is the one the call can hear. Uncontrollable
+devices are excluded from the muted tally — one of them would otherwise pin the pill open
+forever — but still count for "in use". Rebinding listens on
+`kAudioHardwarePropertyDevices`, not just the default-device property. The aggregation
+rules are pure statics over `MicController.DeviceState`, so `Tests/MicDevices` measures
+them without touching a real microphone.
 
 **The panel must not steal focus** (`.nonactivatingPanel`) — clicking mute during a call
 cannot deactivate the call app. This is why the timer is a slider: no text field means
@@ -62,7 +83,7 @@ resize *and* on `didChangeScreenParameters`. Programmatic moves must not be save
 Prefs, or a monitor unplug erases the user's chosen position.
 
 **Two install locations, no single-instance guard.** The LaunchAgent runs the
-/Applications copy at login; `open Overlay.app` in the project dir starts a *second*
+/Applications copy at login; `open Painkiller.app` in the project dir starts a *second*
 one. Both panels restore the same saved origin so they stack invisibly, and both
 register ⌥⌘M without error, so a press likely toggles twice and looks dead. Use
 `./build.sh --install` (which restarts the agent) rather than opening the dev copy.
@@ -106,7 +127,7 @@ which is also what stops a projection reappearing straight after a wake) and mus
 100 KB/s; without that floor, dividing a nearly-full disk by it yields a confident
 deadline that never arrives.
 
-**`OVERLAY_DISK_FAKE` is the only practical way to exercise any of this.**
+**`PAINKILLER_DISK_FAKE` is the only practical way to exercise any of this.**
 `=1200000000` pins free space; `=20000000000@10000000000` simulates a drain (20 GB
 falling 10 GB/s) and is what drives the tiers, the projection and the chime in tests and
 by hand. The drain is anchored to when the spec is switched on, not to process launch.
@@ -119,10 +140,10 @@ mask every countdown warning.
 **Countdown uses an absolute `fireDate`**, never a decrementing counter, so it survives
 sleep.
 
-**Testability seams:** `AlarmSound.makePattern`, `OverlayPanel.clamped`,
+**Testability seams:** `AlarmSound.makePattern`, `PainkillerPanel.clamped`,
 `TimerModel.blinkPhase`/`urgencyLevel` and all of `DiskMonitor`'s statics are internal
 (not private) so waveform, geometry and the chime policy can be measured without a
-speaker, a second monitor or a full disk. `OVERLAY_SILENT=1` runs the alarm without
+speaker, a second monitor or a full disk. `PAINKILLER_SILENT=1` runs the alarm without
 audio; `DiskMonitor.init(interval:)` compresses the 5-minute window so the sampling loop
 can be driven end-to-end in a second. `PowerAssertions` shells out to `pmset -g
 assertions` — the only real authority on whether keep-awake worked. Only a file named

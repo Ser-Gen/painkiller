@@ -203,17 +203,17 @@ check("zero reads cleanly", Monitor.freeText(0) == "0.0 GB", Monitor.freeText(0)
 let live = Monitor.readFreeBytes()
 check("reads the real volume", (live ?? 0) > 0, live.map(Monitor.freeText) ?? "READ FAILED")
 
-setenv("OVERLAY_DISK_FAKE", "1500000000", 1)
+setenv("PAINKILLER_DISK_FAKE", "1500000000", 1)
 check("the test override takes effect", Monitor.readFreeBytes() == 1_500_000_000)
 check("and drives the tier", Monitor.tier(free: Monitor.readFreeBytes() ?? -1) == .red)
 
 // Zero free bytes is the loudest emergency this monitor exists to report. It must be a
 // real reading, never confused with a failed one — collapsing the two is what let a
 // stale number sit on screen indefinitely.
-setenv("OVERLAY_DISK_FAKE", "0", 1)
+setenv("PAINKILLER_DISK_FAKE", "0", 1)
 check("zero free is a reading, not a failure", Monitor.readFreeBytes() == 0)
 check("and it reads as red", Monitor.tier(free: 0) == .red)
-unsetenv("OVERLAY_DISK_FAKE")
+unsetenv("PAINKILLER_DISK_FAKE")
 
 // MARK: - Staleness
 //
@@ -221,7 +221,7 @@ unsetenv("OVERLAY_DISK_FAKE")
 // "↓ 18m" for 34 hours after sampling had stopped. Whatever stops the poller, the
 // display must not claim to know something it doesn't.
 
-setenv("OVERLAY_DISK_FAKE", "4000000000", 1)
+setenv("PAINKILLER_DISK_FAKE", "4000000000", 1)
 
 // A poller that will never fire again, so the single initial reading just ages.
 let frozen = Monitor(interval: 3600, staleAfter: 0.2)
@@ -245,7 +245,7 @@ check("but the last raw reading is retained", frozen.free == 4_000_000_000,
 frozen.restartPolling()
 check("sampling again clears it", frozen.isStale == false)
 check("and the number comes back", frozen.freeText == "4.0 GB", frozen.freeText)
-unsetenv("OVERLAY_DISK_FAKE")
+unsetenv("PAINKILLER_DISK_FAKE")
 
 // MARK: - The sampling loop, end to end
 //
@@ -255,7 +255,7 @@ unsetenv("OVERLAY_DISK_FAKE")
 //
 // The simulated drain is anchored to the moment the spec is switched on, so this does
 // not depend on how long the rest of the suite took to get here.
-setenv("OVERLAY_DISK_FAKE", "20000000000@10000000000", 1)   // 20 GB, draining 10 GB/s
+setenv("PAINKILLER_DISK_FAKE", "20000000000@10000000000", 1)   // 20 GB, draining 10 GB/s
 
 let monitor = Monitor(interval: 0.02)
 check("first sample lands immediately", monitor.free > 0, Monitor.freeText(monitor.free))
@@ -281,10 +281,10 @@ check("and reaches red", sawRed, "tier \(monitor.tier)")
 
 // The wiring from sample → policy → speaker. Two tier crossings happened, and the drain
 // was fast enough to trip the rate rule too, so it must have made noise at least twice.
-// (OVERLAY_SILENT keeps the suite quiet; the state machine still runs.)
+// (PAINKILLER_SILENT keeps the suite quiet; the state machine still runs.)
 check("the drain actually triggered chimes", monitor.chimeCount >= 2,
       "\(monitor.chimeCount) chimes")
 
-unsetenv("OVERLAY_DISK_FAKE")
+unsetenv("PAINKILLER_DISK_FAKE")
 
 summarize()

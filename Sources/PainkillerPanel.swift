@@ -5,7 +5,7 @@ import AppKit
 /// `.nonactivatingPanel` is the load-bearing part: clicking the mic button must not
 /// pull focus away from Zoom/Meet. A normal window would deactivate the call app on
 /// every click.
-final class OverlayPanel: NSPanel {
+final class PainkillerPanel: NSPanel {
 
     init(contentViewController controller: NSViewController) {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 160),

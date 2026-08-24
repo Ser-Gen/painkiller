@@ -31,7 +31,7 @@ final class Wakefulness: ObservableObject {
 
     /// Shown by `pmset -g assertions`, which is how this gets verified — there is no
     /// way to observe "the screen didn't lock" other than waiting out the timeout.
-    private static let reason = "Overlay — keep awake" as CFString
+    private static let reason = "Painkiller — keep awake" as CFString
 
     init() {
         // Belt and braces. The kernel already drops a process's assertions when it dies,

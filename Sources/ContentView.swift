@@ -126,7 +126,7 @@ struct ContentView: View {
             Button("Test alarm") { timer.previewAlarm() }
             Button("Test disk alert") { disk.previewChime() }
             Divider()
-            Button("Quit Overlay") { NSApp.terminate(nil) }
+            Button("Quit Painkiller") { NSApp.terminate(nil) }
         }
     }
 
@@ -161,7 +161,9 @@ struct ContentView: View {
         .padding(.vertical, 7)
         .contentShape(Rectangle())
         .onTapGesture { ui.collapsed = false }
-        .help("Click to expand")
+        // Collapsed, the icon is the only mic feedback there is — so the tooltip carries
+        // which device is actually being captured, not just how to get the panel back.
+        .help("\(micState.label) — \(mic.deviceName)\nClick to expand")
     }
 
     private var dot: some View {
@@ -204,8 +206,12 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .disabled(!mic.isSupported)
-            .help(mic.isSupported ? "Toggle mic — ⌥⌘M  (\(mic.deviceName))"
-                                  : "\(mic.deviceName) exposes no mute or volume control")
+            // Every input device, not just the one being muted: when the pill says
+            // "Muted" it is a claim about all of them, and the tooltip is where that
+            // claim can be checked against the hardware.
+            .help(mic.isSupported
+                  ? "Toggle every mic — ⌥⌘M\n\(mic.deviceReport)"
+                  : "No input device exposes a mute or volume control\n\(mic.deviceReport)")
 
             Spacer(minLength: 4)
 

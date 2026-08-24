@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Install/remove a per-user LaunchAgent that starts Overlay at login.
+# Install/remove a per-user LaunchAgent that starts Painkiller at login.
 #
-# Points at /Applications/Overlay.app by default so the agent does not depend on
-# this source tree; override with OVERLAY_APP=/path/to/Overlay.app to test a build
+# Points at /Applications/Painkiller.app by default so the agent does not depend on
+# this source tree; override with PAINKILLER_APP=/path/to/Painkiller.app to test a build
 # in place. Populate /Applications with ./build.sh --install
 set -euo pipefail
 cd "$(dirname "$0")"
 
-LABEL="com.svasilev.overlay"
+LABEL="com.svasilev.painkiller"
 PLIST="${HOME}/Library/LaunchAgents/${LABEL}.plist"
-APP="${OVERLAY_APP:-/Applications/Overlay.app}"
-EXEC="${APP}/Contents/MacOS/Overlay"
-LOG="${HOME}/Library/Logs/Overlay.log"
+APP="${PAINKILLER_APP:-/Applications/Painkiller.app}"
+EXEC="${APP}/Contents/MacOS/Painkiller"
+LOG="${HOME}/Library/Logs/Painkiller.log"
 
 usage() { echo "usage: $0 {install|uninstall|status}"; exit 64; }
 [ $# -eq 1 ] || usage
@@ -20,7 +20,7 @@ case "$1" in
 install)
   if [ ! -x "$EXEC" ]; then
     echo "no app at ${APP}" >&2
-    echo "  run ./build.sh --install, or set OVERLAY_APP to an existing bundle" >&2
+    echo "  run ./build.sh --install, or set PAINKILLER_APP to an existing bundle" >&2
     exit 1
   fi
   mkdir -p "${HOME}/Library/LaunchAgents"

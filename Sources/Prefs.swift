@@ -6,10 +6,10 @@ enum Prefs {
     private static let d = UserDefaults.standard
 
     private enum Key {
-        static let originX = "overlay.origin.x"
-        static let originY = "overlay.origin.y"
-        static let collapsed = "overlay.collapsed"
-        static let duration = "overlay.duration.minutes"
+        static let originX = "painkiller.origin.x"
+        static let originY = "painkiller.origin.y"
+        static let collapsed = "painkiller.collapsed"
+        static let duration = "painkiller.duration.minutes"
     }
 
     static var origin: CGPoint? {

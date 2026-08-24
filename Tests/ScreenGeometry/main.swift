@@ -1,4 +1,4 @@
-// Multi-monitor placement. `OverlayPanel.clamped(_:to:)` is pure precisely so this can
+// Multi-monitor placement. `PainkillerPanel.clamped(_:to:)` is pure precisely so this can
 // run without physically unplugging a display.
 //
 // The layout below mirrors a real four-display arrangement: a built-in screen at the
@@ -19,29 +19,29 @@ func fullyVisible(_ rect: NSRect, _ screens: [NSRect]) -> Bool {
 
 // A window already fully visible must never be nudged.
 let settled = NSRect(x: -1569, y: 727, width: 300, height: 120)
-check("leaves a visible window alone", OverlayPanel.clamped(settled, to: allScreens) == settled)
+check("leaves a visible window alone", PainkillerPanel.clamped(settled, to: allScreens) == settled)
 
 // Every external unplugged while the pill was on one of them.
-let rescued = OverlayPanel.clamped(settled, to: laptopOnly)
+let rescued = PainkillerPanel.clamped(settled, to: laptopOnly)
 check("rescues a stranded window", fullyVisible(rescued, laptopOnly), "\(rescued)")
 
 // A mere intersection test would accept this; the window is 99% off-screen.
 let sliver = NSRect(x: -299, y: 400, width: 300, height: 120)
 check("a one-pixel overlap is not good enough", builtIn.intersects(sliver))
-check("pulls a sliver fully on", fullyVisible(OverlayPanel.clamped(sliver, to: laptopOnly), laptopOnly))
+check("pulls a sliver fully on", fullyVisible(PainkillerPanel.clamped(sliver, to: laptopOnly), laptopOnly))
 
 // Not a monitor problem at all: expanding near the right edge grows past it, because
 // resizing keeps the top-left corner fixed.
 let expanded = NSRect(x: 1440 - 96 - 24, y: 800, width: 300, height: 120)
 check("expanding at the edge overflows", !fullyVisible(expanded, laptopOnly),
       "maxX \(expanded.maxX)")
-check("expansion is pulled back", fullyVisible(OverlayPanel.clamped(expanded, to: laptopOnly), laptopOnly))
+check("expansion is pulled back", fullyVisible(PainkillerPanel.clamped(expanded, to: laptopOnly), laptopOnly))
 
 // Degenerate inputs must not crash or invent nonsense.
-check("no screens: unchanged", OverlayPanel.clamped(settled, to: []) == settled)
+check("no screens: unchanged", PainkillerPanel.clamped(settled, to: []) == settled)
 let oversized = NSRect(x: -9000, y: -9000, width: 4000, height: 3000)
 check("window bigger than screen pins to its origin",
-      OverlayPanel.clamped(oversized, to: laptopOnly).origin == builtIn.origin)
+      PainkillerPanel.clamped(oversized, to: laptopOnly).origin == builtIn.origin)
 
 // Fuzz across plausible arrangements.
 let arrangements: [[NSRect]] = [
@@ -58,7 +58,7 @@ for _ in 0..<4000 {
     let screens = arrangements[Int(random(0, arrangements.count))]
     let frame = NSRect(x: random(-7000, 3000), y: random(-2000, 2000),
                        width: random(60, 400), height: random(30, 200))
-    let result = OverlayPanel.clamped(frame, to: screens)
+    let result = PainkillerPanel.clamped(frame, to: screens)
     if !fullyVisible(result, screens) {
         bad += 1
         if example.isEmpty { example = "\(frame) with \(screens.count) screens -> \(result)" }

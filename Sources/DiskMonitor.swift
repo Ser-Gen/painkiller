@@ -142,20 +142,21 @@ final class DiskMonitor: ObservableObject {
     /// launch, so it behaves the same however long the app has been running.
     private static var fakeOrigin: (spec: String, at: Date)?
 
-    /// `OVERLAY_DISK_FAKE` forces a reading, so the tiers, the projection and the chime
+    /// `PAINKILLER_DISK_FAKE` forces a reading, so the tiers, the projection and the chime
     /// can be exercised without having to actually fill a disk:
     ///
-    ///   - `OVERLAY_DISK_FAKE=1200000000`         pins free space at 1.2 GB
-    ///   - `OVERLAY_DISK_FAKE=20000000000@500000000`  starts at 20 GB and drains 500 MB/s
+    ///   - `PAINKILLER_DISK_FAKE=1200000000`         pins free space at 1.2 GB
+    ///   - `PAINKILLER_DISK_FAKE=20000000000@500000000`  starts at 20 GB and drains 500 MB/s
     ///
     /// The draining form is the only way to see the rate trip and the "↓ 18m" readout
     /// without waiting for a real runaway process.
+    ///
     /// Nil means *the reading failed* — which is emphatically not the same as zero bytes
     /// free. Zero is the loudest emergency this monitor exists to report, so the two
     /// must never collapse into the same value. They previously did, and the guard that
     /// discarded "0" silently froze every published value indefinitely.
     static func readFreeBytes() -> Int64? {
-        if let fake = ProcessInfo.processInfo.environment["OVERLAY_DISK_FAKE"] {
+        if let fake = ProcessInfo.processInfo.environment["PAINKILLER_DISK_FAKE"] {
             let parts = fake.split(separator: "@")
             if let start = Int64(parts.first ?? "") {
                 guard parts.count == 2, let rate = Double(parts[1]) else { return start }

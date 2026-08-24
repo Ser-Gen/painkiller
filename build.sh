@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build Overlay.app using only the Command Line Tools. No package manager, no Xcode.
+# Build Painkiller.app using only the Command Line Tools. No package manager, no Xcode.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="Overlay.app"
-BIN="Overlay"
-LABEL="com.svasilev.overlay"
+APP="Painkiller.app"
+BIN="Painkiller"
+LABEL="com.svasilev.painkiller"
 DEST="/Applications/${APP}"
 INSTALL=0
 

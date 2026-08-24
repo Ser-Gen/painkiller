@@ -29,7 +29,7 @@ final class HotKey {
         guard status == noErr, ref != nil else {
             // eventHotKeyExistsErr (-9878) means something else owns the combo.
             FileHandle.standardError.write(
-                "Overlay: failed to register hotkey (OSStatus \(status)) — combination likely in use\n"
+                "Painkiller: failed to register hotkey (OSStatus \(status)) — combination likely in use\n"
                     .data(using: .utf8)!)
             return nil
         }

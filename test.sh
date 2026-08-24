@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the test suite. Same toolchain as build.sh — nothing to install.
 #
-# OVERLAY_SILENT keeps the alarm state machine running without playing the tone, so the
+# PAINKILLER_SILENT keeps the alarm state machine running without playing the tone, so the
 # suite does not blare 1 kHz beeps at whoever runs it.
 set -uo pipefail
 cd "$(dirname "$0")"
@@ -11,7 +11,7 @@ TARGET="${ARCH}-apple-macos14.0"
 SDK="$(xcrun --show-sdk-path)"
 OUT="build/tests"
 mkdir -p "$OUT"
-export OVERLAY_SILENT=1
+export PAINKILLER_SILENT=1
 
 FAILED=0
 
@@ -33,9 +33,10 @@ run() {
 
 run AlarmWaveform  Sources/AlarmSound.swift
 run BlinkPhase     Sources/TimerModel.swift Sources/AlarmSound.swift Sources/Prefs.swift
-run ScreenGeometry Sources/OverlayPanel.swift Sources/Prefs.swift
+run ScreenGeometry Sources/PainkillerPanel.swift Sources/Prefs.swift
 run PowerAssertions Sources/Wakefulness.swift
 run DiskLevels     Sources/DiskMonitor.swift Sources/AlarmSound.swift
+run MicDevices     Sources/MicController.swift
 
 echo
 if [ "$FAILED" -eq 0 ]; then

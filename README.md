@@ -1,4 +1,4 @@
-# Overlay
+# Painkiller
 
 A compact always-on-top macOS pill: mic mute, clock, countdown timer, and a Cloudflare
 trace lookup. See [PLAN.md](PLAN.md) for the design and the reasoning behind it.
@@ -6,7 +6,7 @@ trace lookup. See [PLAN.md](PLAN.md) for the design and the reasoning behind it.
 ## Build
 
 ```sh
-./build.sh && open Overlay.app
+./build.sh && open Painkiller.app
 ```
 
 Needs only the Xcode **Command Line Tools** — no Xcode.app, no package manager, no
@@ -27,7 +27,7 @@ bug:
 | `BlinkPhase` | That the alert blink cannot run while the timer is idle |
 | `ScreenGeometry` | That the pill lands fully on-screen across monitor changes, plus 4000 fuzzed frames |
 
-`test.sh` sets `OVERLAY_SILENT=1`, which runs the alarm's state machine without playing
+`test.sh` sets `PAINKILLER_SILENT=1`, which runs the alarm's state machine without playing
 the tone. Exits non-zero if anything fails.
 
 ## Permissions
@@ -51,7 +51,7 @@ first time.
 | Collapse / expand | Click the chevron, or click the collapsed pill |
 | Move it | Drag the background |
 | Cloudflare trace | Click **Trace**; **Copy** puts the full raw response on the clipboard |
-| Quit | Right-click → **Quit Overlay** |
+| Quit | Right-click → **Quit Painkiller** |
 
 Position, collapsed state, and timer duration persist across launches.
 
@@ -98,6 +98,6 @@ The dot crosses mute state with whether any process is actually capturing:
 ## Uninstall
 
 ```sh
-rm -rf Overlay.app
-defaults delete com.svasilev.overlay
+rm -rf Painkiller.app
+defaults delete com.svasilev.painkiller
 ```
