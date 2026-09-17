@@ -10,7 +10,7 @@ Swift/AppKit, no dependencies. See PLAN.md for design rationale.
 ```sh
 ./build.sh                # swiftc → Painkiller.app → ad-hoc sign  (~3 s)
 ./build.sh --install      # ...then ditto to /Applications, restart the LaunchAgent
-./test.sh                 # 5 suites, exits non-zero on failure
+./test.sh                 # 7 suites, exits non-zero on failure
 ./login-item.sh install   # LaunchAgent → the /Applications copy (also: uninstall|status)
 ```
 
@@ -27,10 +27,11 @@ Sources/
   TraceService.swift   cdn-cgi/trace fetch + parse
   Wakefulness.swift    IOKit power assertions (keep-awake / no screen lock)
   DiskMonitor.swift    free-space sampling, drain projection, chime policy
+  UsageMonitor.swift   Claude usage limits read from ~/.claude.json
   HotKey.swift         Carbon global hotkey (⌥⌘M, hardcoded)
   Prefs.swift          UserDefaults
 Tests/{AlarmWaveform,BlinkPhase,ScreenGeometry,PowerAssertions,DiskLevels,
-       MicDevices}/main.swift
+       MicDevices,UsageLimits}/main.swift
 ```
 
 ## Non-obvious constraints
@@ -130,6 +131,42 @@ deadline that never arrives.
 `=1200000000` pins free space; `=20000000000@10000000000` simulates a drain (20 GB
 falling 10 GB/s) and is what drives the tiers, the projection and the chime in tests and
 by hand. The drain is anchored to when the spec is switched on, not to process launch.
+
+**The usage readout follows a cache it cannot refresh.** `UsageMonitor` reads
+`cachedUsageUtilization` from `~/.claude.json`; the app never calls an API, so the
+numbers only move when Claude Code itself refreshes them. Three facts about that file
+each look like a bug and are not. **File mtime is not the data's freshness** — Claude
+Code rewrites the file constantly for unrelated reasons while leaving the usage block
+untouched for a day at a time, so mtime-gating would report a 20-hour-old figure as
+current (and would be slower: `stat` measured 20 µs against 14 µs to just read the file,
+and 493 µs to read and parse all 60 KB — hence a plain 30 s poll and no gating).
+**`resets_at: null` is normal**, not missing: it is how a window that has not started is
+represented. And **a window whose `resets_at` has passed is withdrawn, not shown** — its
+percentage describes a period that has ended. That last case was live in the file while
+this was written: 98% against a reset eight minutes in the past. An old reading whose
+window is still *open* is different — usage only rises within a window, so it is a true
+floor, and is shown faded rather than withdrawn. The row keeps its reset time either
+way; **how old a figure is lives only in the tooltip** — swapping the reset time for
+"20h old" after an hour evicted the one thing the row exists to say.
+
+**Severity comes from the file, never from a threshold of ours.** `limits[].severity`,
+matched to a window by `kind` (`session`, `weekly_all`), is the only status source; the
+percentage is displayed but never classified, so two systems can never disagree. Only
+`normal` and `critical` have been observed — **any unrecognised token maps to yellow**,
+because the one answer that must never be given for an unknown status is "normal", and
+the raw token is shown in the tooltip so the middle state can be named by ear when it
+first appears. Severity that is *absent* is grey, and `Severity.unknown` deliberately
+sorts below `normal` so a status that merely went missing cannot read as a worsening and
+chime. The chime fires only on `live` readings and only on a rise; a new window resets
+the baseline to `normal` rather than to what it currently reads, so a window that rolls
+over during sleep and returns already critical still announces itself. Chatter needs no
+hysteresis here: within a window a percentage only rises, and a rollover drops it to
+zero, which is a downgrade and therefore silent. `PAINKILLER_USAGE_FILE` overrides the
+source path — `Tests/UsageLimits` must never read the real file, whose contents change
+under it, and the monitor's last-good storage is injected so the suite never writes
+UserDefaults. The last good snapshot is kept in Prefs for
+`UsageMonitor.lastGoodMaxAge` (48 h) so a format change still shows something, after
+which the number is dropped rather than presented as current.
 
 **Colour ownership is split on purpose.** The pill border and wash belong to the timer
 (steady yellow/orange in the last 15%/5%, red blink only while firing); the disk gets its

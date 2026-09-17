@@ -10,6 +10,7 @@ enum Prefs {
         static let originY = "painkiller.origin.y"
         static let collapsed = "painkiller.collapsed"
         static let duration = "painkiller.duration.minutes"
+        static let usageLastGood = "painkiller.usage.lastGood"
     }
 
     static var origin: CGPoint? {
@@ -37,5 +38,14 @@ enum Prefs {
             return v >= 1 ? v : 25
         }
         set { d.set(newValue, forKey: Key.duration) }
+    }
+
+    /// The last usage snapshot that parsed cleanly, so a change to `~/.claude.json`'s
+    /// format leaves something to show rather than a blank row. Kept across relaunches
+    /// because the LaunchAgent restarts this app at every login and every
+    /// `./build.sh --install`; `UsageMonitor.lastGoodMaxAge` decides when it goes stale.
+    static var usageLastGood: Data? {
+        get { d.data(forKey: Key.usageLastGood) }
+        set { d.set(newValue, forKey: Key.usageLastGood) }
     }
 }

@@ -7,6 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let trace = TraceService()
     private let wake = Wakefulness()
     private let ui = UIState()
+    private lazy var usage = UsageMonitor(
+        isAlarmRinging: { [weak self] in self?.timer.state == .fired })
     private lazy var disk = DiskMonitor(
         // Closures rather than references, so DiskMonitor never has to know what a
         // MicController or a TimerModel is.
@@ -18,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let root = ContentView(mic: mic, timer: timer, trace: trace,
-                               wake: wake, disk: disk, ui: ui)
+                               wake: wake, disk: disk, usage: usage, ui: ui)
         let controller = NSHostingController(rootView: root)
         // Let SwiftUI drive the window size, so collapsing and trace results resize
         // the pill without any hardcoded geometry.

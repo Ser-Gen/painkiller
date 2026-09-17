@@ -61,6 +61,7 @@ struct ContentView: View {
     @ObservedObject var trace: TraceService
     @ObservedObject var wake: Wakefulness
     @ObservedObject var disk: DiskMonitor
+    @ObservedObject var usage: UsageMonitor
     @ObservedObject var ui: UIState
 
     private var micState: MicState {
@@ -278,12 +279,105 @@ struct ContentView: View {
     // MARK: - System
 
     private var systemSection: some View {
-        HStack(spacing: 8) {
-            keepAwakeButton
-            Spacer(minLength: 4)
-            diskReadout
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                keepAwakeButton
+                Spacer(minLength: 4)
+                diskReadout
+            }
+            .frame(height: 22)
+            usageRow
         }
-        .frame(height: 22)
+    }
+
+    // MARK: - Usage
+
+    /// Green / yellow / red exactly as `~/.claude.json` classifies it, and grey when the
+    /// file says nothing — grey rather than green, because "unknown" and "fine" are not
+    /// the same claim. The percentage never decides the colour: one status source, not
+    /// two that can disagree.
+    private func usageColor(_ severity: UsageMonitor.Severity) -> Color {
+        switch severity {
+        case .unknown: return .secondary
+        case .normal: return .green
+        case .middle: return .yellow
+        case .critical: return .red
+        }
+    }
+
+    /// "◷ 5h 0%   7d 98% resets 17:00", or a plain sentence when the file stopped making
+    /// sense. Kept off the pill border for the same reason as the disk readout.
+    private var usageRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speedometer")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+
+            if let unavailable = usage.unavailableText {
+                Text(unavailable)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                ForEach(UsageMonitor.Kind.allCases, id: \.self) { kind in
+                    usageCell(usage.row(kind))
+                    if kind == .fiveHour { Spacer(minLength: 4) }
+                }
+            }
+        }
+        .help(usageHelp)
+    }
+
+    private func usageCell(_ row: UsageMonitor.Row) -> some View {
+        HStack(spacing: 3) {
+            Text(row.label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+            Text(row.value)
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(usageColor(row.severity))
+            if let detail = row.detail {
+                Text(detail)
+                    .font(.system(size: 10, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .opacity(row.dimmed ? 0.55 : 1)
+    }
+
+    /// The tooltip carries what the row cannot: why a figure was withdrawn, that an old
+    /// one is a floor rather than a reading, and the raw severity token — so the first
+    /// time an unrecognised status appears, its real name is visible rather than guessed.
+    private var usageHelp: String {
+        var lines: [String] = []
+        for kind in UsageMonitor.Kind.allCases {
+            let name = kind == .fiveHour ? "Five-hour" : "Seven-day"
+            switch usage.reading(kind) {
+            case .live(let w):
+                lines.append("\(name): \(UsageMonitor.percentText(w.percent))"
+                    + " — \(w.rawSeverity ?? "no status reported")")
+            case .floor(let w, let age):
+                lines.append("\(name): at least \(UsageMonitor.percentText(w.percent))"
+                    + " as of \(UsageMonitor.ageText(age)) ago — usage only rises within a"
+                    + " window, so this is a floor, not a current reading")
+            case .expired(let w, _):
+                lines.append("\(name): withdrawn — the window reset"
+                    + (w.resetsAt.map { " at \(UsageMonitor.resetText($0, now: Date()))" } ?? "")
+                    + ", so the cached \(UsageMonitor.percentText(w.percent)) describes a"
+                    + " period that has ended")
+            case .missing:
+                lines.append("\(name): not present in the file")
+            }
+        }
+        if let fetchedAt = usage.snapshot?.fetchedAt {
+            lines.append("Claude Code last refreshed this "
+                + "\(UsageMonitor.ageText(Date().timeIntervalSince(fetchedAt))) ago; "
+                + "the overlay only reads the cache, it never fetches.")
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// Colour for the disk tier. Kept off the pill border on purpose: the border belongs
