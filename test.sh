@@ -39,6 +39,7 @@ run DiskLevels     Sources/DiskMonitor.swift Sources/AlarmSound.swift
 run MicDevices     Sources/MicController.swift
 run UsageLimits    Sources/UsageMonitor.swift Sources/DiskMonitor.swift \
                    Sources/AlarmSound.swift Sources/Prefs.swift
+run BalanceReport  Sources/BalanceMonitor.swift Sources/Prefs.swift
 
 echo
 if [ "$FAILED" -eq 0 ]; then

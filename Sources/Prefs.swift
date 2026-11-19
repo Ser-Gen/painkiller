@@ -11,6 +11,7 @@ enum Prefs {
         static let collapsed = "painkiller.collapsed"
         static let duration = "painkiller.duration.minutes"
         static let usageLastGood = "painkiller.usage.lastGood"
+        static let balanceLastGood = "painkiller.balance.lastGood"
     }
 
     static var origin: CGPoint? {
@@ -47,5 +48,13 @@ enum Prefs {
     static var usageLastGood: Data? {
         get { d.data(forKey: Key.usageLastGood) }
         set { d.set(newValue, forKey: Key.usageLastGood) }
+    }
+
+    /// The last balance report the configured command produced, so a provider outage or a
+    /// broken script leaves a dated figure rather than an empty row.
+    /// `BalanceMonitor.lastGoodMaxAge` decides when it goes stale.
+    static var balanceLastGood: Data? {
+        get { d.data(forKey: Key.balanceLastGood) }
+        set { d.set(newValue, forKey: Key.balanceLastGood) }
     }
 }

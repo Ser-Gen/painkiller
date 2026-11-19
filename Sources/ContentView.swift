@@ -62,6 +62,7 @@ struct ContentView: View {
     @ObservedObject var wake: Wakefulness
     @ObservedObject var disk: DiskMonitor
     @ObservedObject var usage: UsageMonitor
+    @ObservedObject var balance: BalanceMonitor
     @ObservedObject var ui: UIState
 
     private var micState: MicState {
@@ -291,6 +292,11 @@ struct ContentView: View {
             if !(usage.fileAbsent && usage.snapshot == nil) {
                 usageRow
             }
+            // Same rule as the usage row: no config means the feature is unused, so it
+            // gets no scaffold. A stale or failed reading still draws, because it says why.
+            if balance.state != .unconfigured {
+                balanceRow
+            }
         }
     }
 
@@ -385,6 +391,101 @@ struct ContentView: View {
             lines.append("Claude Code last refreshed this "
                 + "\(UsageMonitor.ageText(Date().timeIntervalSince(fetchedAt))) ago; "
                 + "the overlay only reads the cache, it never fetches.")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: - Balance
+
+    /// "₽371.84   today ₽10.50", from whatever the configured command printed. Every
+    /// figure is optional, so the row is assembled rather than templated — a provider with
+    /// no credit concept simply has no balance segment, and the row stays honest instead
+    /// of printing a zero it never saw.
+    private var balanceRow: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "creditcard")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+
+            if let report = balance.display {
+                if let money = report.balance {
+                    Text(BalanceMonitor.moneyText(money, currency: report.currency))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(balanceColor)
+                }
+                Spacer(minLength: 4)
+                if let spent = report.spentToday {
+                    Text("today "
+                        + BalanceMonitor.moneyText(spent, currency: report.currency))
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                } else if let spent = report.spentMonth {
+                    Text("month "
+                        + BalanceMonitor.moneyText(spent, currency: report.currency))
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                // Stale or failing. Withdrawn to a dash rather than shown faded: a balance
+                // moves in both directions as the user spends, so an old one is not even a
+                // bound — unlike a usage window.
+                Text("—")
+                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                if let failure = balance.failure {
+                    Text(failure)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+        }
+        .help(balanceHelp)
+    }
+
+    /// A low balance is worth noticing, so it gets a colour; everything else stays neutral
+    /// rather than green. "Enough" is not a claim this app can make — only "low" is.
+    private var balanceColor: Color {
+        guard let report = balance.display, let money = report.balance else { return .primary }
+        return money < Self.lowBalanceThreshold ? .orange : .primary
+    }
+
+    /// Deliberately absolute and conservative: it flags a balance that will not survive
+    /// many more working days, not one that has merely stopped being large.
+    private static let lowBalanceThreshold: Decimal = 50
+
+    private var balanceHelp: String {
+        var lines: [String] = []
+        if let report = balance.display {
+            if let money = report.balance {
+                lines.append("Balance: \(BalanceMonitor.moneyText(money, currency: report.currency))")
+            }
+            if let spent = report.spentToday {
+                lines.append("Spent today: "
+                    + BalanceMonitor.moneyText(spent, currency: report.currency))
+            }
+            if let spent = report.spentMonth {
+                lines.append("Spent this month: "
+                    + BalanceMonitor.moneyText(spent, currency: report.currency))
+            }
+            if let requests = report.requestsToday {
+                lines.append("Requests today: \(requests)")
+            }
+            lines.append("Reported as of "
+                + "\(BalanceMonitor.ageText(Date().timeIntervalSince(report.asOf))) ago.")
+        } else if let failure = balance.failure {
+            lines.append("Balance unavailable — \(failure).")
+        } else {
+            lines.append("Balance is out of date; the command has not succeeded recently.")
+        }
+        if let config = balance.config {
+            lines.append("Read by \(config.command), every "
+                + "\(Int(config.refreshMinutes))m.")
         }
         return lines.joined(separator: "\n")
     }

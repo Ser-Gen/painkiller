@@ -10,7 +10,7 @@ Swift/AppKit, no dependencies. See PLAN.md for design rationale.
 ```sh
 ./build.sh                # swiftc → Painkiller.app → ad-hoc sign  (~3 s)
 ./build.sh --install      # ...then ditto to /Applications, restart the LaunchAgent
-./test.sh                 # 7 suites, exits non-zero on failure
+./test.sh                 # 8 suites, exits non-zero on failure
 ./login-item.sh install   # LaunchAgent → the /Applications copy (also: uninstall|status)
 ```
 
@@ -28,10 +28,11 @@ Sources/
   Wakefulness.swift    IOKit power assertions (keep-awake / no screen lock)
   DiskMonitor.swift    free-space sampling, drain projection, chime policy
   UsageMonitor.swift   Claude usage limits read from ~/.claude.json
+  BalanceMonitor.swift Balance + spend from a user-supplied command
   HotKey.swift         Carbon global hotkey (⌥⌘M, hardcoded)
   Prefs.swift          UserDefaults
 Tests/{AlarmWaveform,BlinkPhase,ScreenGeometry,PowerAssertions,DiskLevels,
-       MicDevices,UsageLimits}/main.swift
+       MicDevices,UsageLimits,BalanceReport}/main.swift
 ```
 
 ## Non-obvious constraints
@@ -174,6 +175,39 @@ recognised" on any machine that had simply never run Claude Code — naming a fa
 does not exist, and hiding the real one when it does. `.absent` raises no banner and, if
 nothing was ever read, draws no row at all; the reason lives in the tooltip. `.unreadable`
 keeps the banner, which is the case it was written for.
+
+**The balance row knows nothing about providers, on purpose.** A token never enters this
+process: `BalanceMonitor` runs **a command the user names** and reads one JSON object off
+its stdout, so switching providers is editing a script rather than rebuilding the app, and
+a credential that never arrives here cannot leak from here — not into
+`~/Library/Logs/Painkiller.log`, not into an error string, not into a tooltip. The contract
+is `{balance, currency, spentToday, spentMonth, requestsToday, asOf}` with **every money
+field optional**: providers disagree about what they even report (one reports a prepaid
+balance and a month-to-date spend; many have one or the other but not both), and a contract
+that demanded all of them would fit exactly one provider. A report with neither balance nor
+spend is a *failure*, not an empty row — dashes are noise.
+
+Four decisions worth keeping. **Money is `Decimal`, never `Double`** — currency has two
+decimals, base 2 cannot represent them, and `400.10 - 399.99` in Double is not `0.11`.
+The JSON number is routed through `NSNumber.stringValue` into `Decimal(string:)` precisely
+so `371.84` survives. **Formatting ignores the locale** (`₽371.84`, `-₽5.25`, spaces
+grouping thousands, sign outside the symbol): the app renders English on a Russian machine
+everywhere else, and a balance whose decimal separator followed the system language would
+read as a different number. **Staleness is computed at render time**, as in `DiskMonitor`,
+but the stale figure is **withdrawn rather than faded** — a usage window only rises within
+its window, so an old reading is a true floor; a balance moves both ways as you spend, so
+an old one is not even a bound. And **the command is executed directly, never through a
+shell**, with a check that its target is not group/world-writable: the config names an
+arbitrary command, so a rewritable target turns a stolen file into stolen execution.
+
+`.config/painkiller/balance.json` — `{"command": "...", "refreshMinutes": 10}` — is reread
+on every poll, so an edit takes effect without restart; a missing file means the feature is
+off and draws no row at all. `refreshMinutes` genuinely re-arms the poller (it was read and
+ignored once, which a config asking for 1 m would have exposed). `PAINKILLER_BALANCE_CONFIG`
+overrides the path, because the suite must never touch a config the user is editing by hand.
+`BalanceMonitor.runCommand` adds a watchdog on top of the script's own `curl --max-time`: a
+hung child holds its pipe open, and `readDataToEndOfFile` would block forever, leaking one
+process per interval.
 
 **Colour ownership is split on purpose.** The pill border and wash belong to the timer
 (steady yellow/orange in the last 15%/5%, red blink only while firing); the disk gets its
