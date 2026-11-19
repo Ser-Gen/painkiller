@@ -286,7 +286,11 @@ struct ContentView: View {
                 diskReadout
             }
             .frame(height: 22)
-            usageRow
+            // Nothing to say and nothing to show: a machine that has never run Claude Code
+            // gets no empty scaffold. If a previous reading survives, it is still drawn.
+            if !(usage.fileAbsent && usage.snapshot == nil) {
+                usageRow
+            }
         }
     }
 
@@ -353,6 +357,11 @@ struct ContentView: View {
     /// time an unrecognised status appears, its real name is visible rather than guessed.
     private var usageHelp: String {
         var lines: [String] = []
+        if usage.fileAbsent {
+            // Named in the tooltip rather than the row: it is worth knowing *why* the
+            // figures are blank, but an absent file is not a fault to announce.
+            lines.append("No ~/.claude.json — Claude Code has not recorded usage here.")
+        }
         for kind in UsageMonitor.Kind.allCases {
             let name = kind == .fiveHour ? "Five-hour" : "Seven-day"
             switch usage.reading(kind) {

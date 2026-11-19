@@ -362,11 +362,6 @@ check("the banner dates the reading",
       monitor.unavailableText?.contains("ago") == true, "\(monitor.unavailableText as Any)")
 check("a format change never chimes", monitor.chimeCount == 1)
 
-// A file that is gone entirely is the same story to the user.
-try? FileManager.default.removeItem(at: fixture)
-RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-check("a missing file is reported the same way", monitor.formatUnrecognised)
-
 // Restored from storage on the next launch, without reading the real defaults.
 let relaunched = Monitor(interval: 3600,
                          loadLastGood: { box.data },
@@ -375,6 +370,29 @@ check("a relaunch restores the last good reading",
       relaunched.snapshot?.sevenDay?.percent == 97,
       "the LaunchAgent restarts this app at every login")
 check("and still says the format is unrecognised", relaunched.formatUnrecognised)
+check("an unreadable file is never called absent", relaunched.fileAbsent == false)
+
+// A file that is gone entirely is NOT the same story: Claude Code may simply never have
+// run here. No banner, and no claim that a format broke.
+try? FileManager.default.removeItem(at: fixture)
+RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+check("a missing file is not called a format problem", monitor.formatUnrecognised == false)
+check("and is recorded as absent", monitor.fileAbsent)
+check("it raises no banner at all", monitor.unavailableText == nil,
+      "\(monitor.unavailableText as Any)")
+check("the last good reading is still kept", monitor.snapshot?.sevenDay?.percent == 97)
+check("and it never chimes", monitor.chimeCount == 1)
+
+// A file that comes back is picked up again, and the absent flag clears.
+writeFixture(document(sevenPercent: "41",
+                      sevenResets: "\"\(ISO8601DateFormatter().string(from: now.addingTimeInterval(3600)))\"",
+                      limits: """
+                      [{"kind":"weekly_all","percent":41,"severity":"normal","resets_at":null}]
+                      """,
+                      fetchedAtMs: now.timeIntervalSince1970 * 1000))
+RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+check("a returning file clears the absent flag", monitor.fileAbsent == false)
+check("and the row reads it again", monitor.row(.sevenDay).value == "41%")
 
 unsetenv("PAINKILLER_USAGE_FILE")
 

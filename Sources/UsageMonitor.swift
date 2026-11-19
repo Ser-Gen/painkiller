@@ -127,6 +127,9 @@ final class UsageMonitor: ObservableObject {
     @Published private(set) var lastGoodAt: Date?
     /// True when the file is present but its shape is not recognised.
     @Published private(set) var formatUnrecognised = false
+    /// True when there is no file at all. Distinct from `formatUnrecognised`: it is not a
+    /// fault, so it produces no banner.
+    @Published private(set) var fileAbsent = false
 
     /// Test seam, as in `DiskMonitor`.
     private(set) var chimeCount = 0
@@ -182,19 +185,28 @@ final class UsageMonitor: ObservableObject {
     // MARK: - Polling
 
     func poll() {
-        guard let parsed = Self.readSnapshot() else {
+        switch Self.read() {
+        case .absent:
+            // Say nothing. Keep whatever we last parsed — if Claude Code is reinstalled or
+            // the file is being rewritten, the reading comes back on the next poll — but
+            // do not dress an absent file up as a fault.
+            fileAbsent = true
+            formatUnrecognised = false
+        case .unreadable:
             // Keep whatever we last parsed; it is now the "last good" figure, and the row
             // says plainly that the format was not recognised rather than pretending the
             // old number is current.
+            fileAbsent = false
             formatUnrecognised = true
-            return
+        case .parsed(let parsed):
+            fileAbsent = false
+            formatUnrecognised = false
+            let now = Date()
+            snapshot = parsed
+            lastGoodAt = now
+            saveLastGood(Self.encodeLastGood(parsed, readAt: now))
+            announce(parsed, now: now)
         }
-        formatUnrecognised = false
-        let now = Date()
-        snapshot = parsed
-        lastGoodAt = now
-        saveLastGood(Self.encodeLastGood(parsed, readAt: now))
-        announce(parsed, now: now)
     }
 
     /// Chimes when a window's severity gets worse. Only `live` readings can chime: a
@@ -252,13 +264,30 @@ final class UsageMonitor: ObservableObject {
         return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude.json")
     }
 
-    /// Nil means the file is absent, unreadable, or not shaped the way we expect — all of
-    /// which are reported identically, because the user's remedy is the same.
-    static func readSnapshot() -> Snapshot? {
-        guard let data = try? Data(contentsOf: sourceURL()),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return nil }
-        return parse(root)
+    /// What one read of the source file found.
+    enum ReadResult: Equatable {
+        /// Parsed into a usable snapshot.
+        case parsed(Snapshot)
+        /// Nothing at the path. Not an error: Claude Code may never have run here, and a
+        /// sentence about a file the user was never told about is noise, not information.
+        case absent
+        /// Present but unreadable or not shaped the way we expect — a real regression,
+        /// worth naming.
+        case unreadable
+    }
+
+    /// Distinguishes an absent file from a broken one. Collapsing the two once made a
+    /// machine that had simply never run Claude Code announce "file format not
+    /// recognised", which names a fault that does not exist and hides the real one when
+    /// it does.
+    static func read() -> ReadResult {
+        let url = sourceURL()
+        guard FileManager.default.fileExists(atPath: url.path) else { return .absent }
+        guard let data = try? Data(contentsOf: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let snapshot = parse(root)
+        else { return .unreadable }
+        return .parsed(snapshot)
     }
 
     // MARK: - Pure parsing
